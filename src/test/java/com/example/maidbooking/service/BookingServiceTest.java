@@ -1,8 +1,8 @@
 package com.example.maidbooking.service;
 
-import com.example.maidbooking.domain.Domain.*;
-import com.example.maidbooking.repository.InMemoryRepositories;
-import com.example.maidbooking.service.BookingServices.*;
+import com.example.maidbooking.domain.*;
+import com.example.maidbooking.interfaces.*;
+import com.example.maidbooking.repository.memory.*;
 import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 import java.time.*;
@@ -11,13 +11,13 @@ import java.util.concurrent.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BookingServiceTest {
-    private final InMemoryRepositories.Maids maidRepo = new InMemoryRepositories.Maids();
-    private final InMemoryRepositories.Bookings bookingRepo = new InMemoryRepositories.Bookings();
-    private final InMemoryRepositories.Payments paymentRepo = new InMemoryRepositories.Payments();
-    private final List<MaidFilter> filters = List.of(new LocalityFilter(), new ServiceTypeFilter(), new RatingFilter(), new PriceFilter(), new SkillsFilter(), new GenderFilter(), new AvailabilityFilter(bookingRepo));
+    private final InMemoryMaidRepository maidRepo = new InMemoryMaidRepository();
+    private final InMemoryBookingRepository bookingRepo = new InMemoryBookingRepository();
+    private final InMemoryPaymentRepository paymentRepo = new InMemoryPaymentRepository();
+    private final List<MaidSearchFilter> filters = List.of(new MaidSearchFilters.Locality(), new MaidSearchFilters.ServiceType(), new MaidSearchFilters.Rating(), new MaidSearchFilters.Price(), new MaidSearchFilters.Skills(), new MaidSearchFilters.Gender(), new MaidSearchFilters.Availability(bookingRepo));
     private final MaidService maidService = new MaidService(maidRepo, filters);
-    private final BookingService service = new BookingService(maidRepo, bookingRepo, maidService, List.of(new InstantBookingStrategy(), new ScheduledBookingStrategy(), new RecurringBookingStrategy()), new HourlyPricingStrategy());
-    private final PaymentService paymentService = new PaymentService(bookingRepo, paymentRepo, List.of(new MockCardProcessor(), new MockUpiProcessor(), new MockWalletProcessor()));
+    private final PaymentService paymentService = new PaymentService(bookingRepo, paymentRepo, List.of(new MockPaymentProcessors.Card(), new MockPaymentProcessors.Upi(), new MockPaymentProcessors.Wallet()));
+    private final BookingService service = new BookingService(maidRepo, bookingRepo, maidService, List.of(new BookingStrategies.Instant(), new BookingStrategies.Scheduled(), new BookingStrategies.Recurring()), new HourlyPricingStrategy(), new TwentyFourHourRefundPolicy(), paymentService);
 
     private Maid maid(LocalDateTime from, LocalDateTime until) {
         return maidService.onboard("Asha", "Indiranagar", "FEMALE", Set.of("cooking", "cleaning"), Set.of("cleaning"),
@@ -71,7 +71,7 @@ class BookingServiceTest {
         LocalDateTime start = LocalDate.now().plusDays(1).with(java.time.temporal.TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY)).atTime(9, 0);
         Maid maid = maid(start, start.plusDays(15));
         List<Booking> series = service.create(command(BookingType.RECURRING, maid.id(), start, start.plusHours(1), List.of(DayOfWeek.MONDAY), start.toLocalDate().plusDays(14)));
-        service.cancel(series.get(0).id(), true, new TwentyFourHourRefundPolicy(), paymentService);
+        service.cancel(series.get(0).id(), true);
         assertTrue(bookingRepo.findAll().stream().allMatch(b -> b.status() == BookingStatus.CANCELLED));
     }
     @Test void pricingStrategyIsReplaceable() {
@@ -79,7 +79,7 @@ class BookingServiceTest {
         Maid maid = maid(start, start.plusHours(1));
         PricingStrategy fixedPrice = (ignoredMaid, ignoredSlot) -> new BigDecimal("42.00");
         BookingService customPricing = new BookingService(maidRepo, bookingRepo, maidService,
-                List.of(new InstantBookingStrategy(), new ScheduledBookingStrategy(), new RecurringBookingStrategy()), fixedPrice);
+                List.of(new BookingStrategies.Instant(), new BookingStrategies.Scheduled(), new BookingStrategies.Recurring()), fixedPrice, new TwentyFourHourRefundPolicy(), paymentService);
         Booking booking = customPricing.create(command(BookingType.SCHEDULED, maid.id(), start, start.plusHours(1), null, null)).get(0);
         assertEquals(new BigDecimal("42.00"), booking.amount());
     }
@@ -97,7 +97,7 @@ class BookingServiceTest {
         Maid maid = maid(start, start.plusHours(2));
         Booking booking = service.create(command(BookingType.SCHEDULED, maid.id(), start, start.plusHours(1), null, null)).get(0);
         Payment paid = paymentService.pay(booking.id(), PaymentMethod.WALLET);
-        Booking cancelled = service.cancel(booking.id(), false, new TwentyFourHourRefundPolicy(), paymentService);
+        Booking cancelled = service.cancel(booking.id(), false);
         assertEquals(BookingStatus.CANCELLED, cancelled.status());
         assertEquals(PaymentStatus.REFUNDED, paymentRepo.findByBookingId(booking.id()).orElseThrow().status());
         assertEquals(1, maidService.discover(new MaidSearchCriteria("Indiranagar", "cleaning", booking.slot(), null, null, null, null)).size());

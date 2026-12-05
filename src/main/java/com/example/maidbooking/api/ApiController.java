@@ -1,7 +1,7 @@
 package com.example.maidbooking.api;
 
-import com.example.maidbooking.domain.Domain.*;
-import com.example.maidbooking.service.BookingServices.*;
+import com.example.maidbooking.domain.*;
+import com.example.maidbooking.service.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.http.HttpStatus;
@@ -13,8 +13,14 @@ import java.util.*;
 @RestController
 @RequestMapping("/api")
 public class ApiController {
-    private final MaidService maids; private final BookingService bookings; private final PaymentService payments; private final CancellationPolicy cancellationPolicy;
-    public ApiController(MaidService maids, BookingService bookings, PaymentService payments, CancellationPolicy cancellationPolicy) { this.maids=maids; this.bookings=bookings; this.payments=payments; this.cancellationPolicy=cancellationPolicy; }
+    private final MaidService maids; private final BookingService bookings;
+    private final PaymentService payments;
+
+    public ApiController(MaidService maids, BookingService bookings, PaymentService payments) {
+        this.maids=maids;
+        this.bookings=bookings;
+        this.payments=payments;
+    }
 
     public record WindowRequest(@NotNull LocalDateTime start, @NotNull LocalDateTime end) {}
     public record MaidRequest(@NotBlank String name, @NotBlank String locality, String gender, Set<String> skills,
@@ -31,6 +37,7 @@ public class ApiController {
         List<AvailabilityWindow> availability = r.availability() == null ? List.of() : r.availability().stream().map(w -> new AvailabilityWindow(new Slot(w.start(), w.end()))).toList();
         return maids.onboard(r.name(), r.locality(), r.gender(), r.skills(), r.services(), r.hourlyRate(), r.rating(), availability);
     }
+
     @GetMapping("/maids") public List<Maid> discover(@RequestParam(required=false) String locality, @RequestParam(required=false) String service,
             @RequestParam(required=false) LocalDateTime start, @RequestParam(required=false) LocalDateTime end,
             @RequestParam(required=false) Double minRating, @RequestParam(required=false) BigDecimal maxRate,
@@ -39,6 +46,7 @@ public class ApiController {
         Slot slot = start == null ? null : new Slot(start,end);
         return maids.discover(new MaidSearchCriteria(locality, service, slot, minRating, maxRate, skills, gender));
     }
+
     @PostMapping("/bookings") @ResponseStatus(HttpStatus.CREATED)
     public List<Booking> create(@Valid @RequestBody BookingRequest r) {
         Slot slot = r.slot() == null ? null : new Slot(r.slot().start(), r.slot().end());
@@ -50,12 +58,21 @@ public class ApiController {
         if (slot == null) throw new IllegalArgumentException("slot is required for scheduled and recurring bookings");
         return bookings.create(new BookingCommand(r.type(), r.maidId(), slot, r.weekdays(), r.repeatUntil()));
     }
-    @GetMapping("/bookings") public List<Booking> bookings() { return bookings.all(); }
+    @GetMapping("/bookings") public List<Booking> bookings() {
+        return bookings.all();
+    }
+
     @PostMapping("/bookings/{id}/payments") @ResponseStatus(HttpStatus.CREATED)
-    public Payment pay(@PathVariable UUID id, @Valid @RequestBody PaymentRequest r) { return payments.pay(id, r.method()); }
-    @GetMapping("/payments") public List<Payment> payments() { return payments.all(); }
+    public Payment pay(@PathVariable UUID id, @Valid @RequestBody PaymentRequest r) {
+        return payments.pay(id, r.method());
+    }
+
+    @GetMapping("/payments") public List<Payment> payments() {
+        return payments.all();
+    }
+
     @PostMapping("/bookings/{id}/cancellation")
     public Booking cancel(@PathVariable UUID id, @RequestBody(required=false) CancelRequest r) {
-        return bookings.cancel(id, r != null && r.entireSeries(), cancellationPolicy, payments);
+        return bookings.cancel(id, r != null && r.entireSeries());
     }
 }

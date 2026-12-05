@@ -67,9 +67,9 @@ curl -X POST http://localhost:8080/api/bookings/<booking-id>/cancellation -H 'Co
 
 ## Design and assumptions
 
-- `Domain` holds the business records and explicit status enums. REST validation and exception mapping live in `api`; booking, payment, refund, and onboarding rules are in `service`.
+- Each domain concept has its own top-level type under `domain` (`Maid`, `Booking`, `Payment`, `Slot`, and supporting enums/value objects). REST validation and exception mapping live in `api`; booking, payment, refund, and onboarding rules are in `service`.
 - Repository interfaces isolate in-memory `ConcurrentHashMap` implementations. Booking creation is synchronized in the service to make availability check plus reservation atomic within one application process.
-- Maid discovery filters implement a `MaidFilter` extension point; add a filter implementation to support a new search criterion. Booking types use `BookingStrategy`, payment methods use `PaymentProcessor`, and prices use `PricingStrategy`. The standard hourly strategy is active by default; `WeekendSurchargePricingStrategy` is an example alternative.
+- Maid discovery filters implement a `MaidSearchFilter` extension point; add a filter implementation to support a new search criterion. Extension interfaces live in the top-level `interfaces` package; booking types use `BookingStrategy`, payment methods use `PaymentProcessor`, search filters use `MaidSearchFilter`, and prices use `PricingStrategy`. The standard hourly strategy is active by default; `WeekendSurchargePricingStrategy` is an example alternative.
 - Maid availability is expressed as absolute date/time windows. Search returns only maids whose window contains the complete requested slot and who have no confirmed overlap.
 - Scheduled and recurring requests require the caller to provide an occurrence slot. Instant bookings default to the current time and a 60-minute duration; callers can provide a maid ID or let the service select the lowest-priced matching maid. Pricing is hourly rate prorated by minutes, rounded to cents.
 - Each recurring occurrence is charged independently. CARD, UPI, and WALLET each use a mock `PaymentProcessor`; payment is idempotent by booking ID. OpenAPI docs are available at `/swagger-ui.html` and `/v3/api-docs`.
